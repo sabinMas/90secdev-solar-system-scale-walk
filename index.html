@@ -1,0 +1,363 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<meta name="theme-color" content="#05060a">
+<title>Solar System Scale Walk</title>
+<style>
+  :root{
+    --bg:#05060a;
+    --panel:#11131c;
+    --line:#242838;
+    --text:#e8ebf5;
+    --dim:#8b90a6;
+    --accent:#ffd36b;
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent;}
+  html,body{margin:0;padding:0;height:100%;background:var(--bg);color:var(--text);
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,system-ui,sans-serif;
+    overscroll-behavior:none;}
+  body{display:flex;flex-direction:column;overflow:hidden;}
+
+  /* ---- Top HUD ---- */
+  .hud{
+    position:relative;z-index:30;padding:10px 14px calc(10px + env(safe-area-inset-top)) 14px;
+    padding-top:calc(10px + env(safe-area-inset-top));
+    background:linear-gradient(#05060a,rgba(5,6,10,.85));border-bottom:1px solid var(--line);
+    flex:0 0 auto;
+  }
+  .hud h1{margin:0;font-size:13px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--dim);}
+  .readout{display:flex;align-items:baseline;gap:10px;margin-top:6px;flex-wrap:wrap;}
+  .dist{font-size:22px;font-weight:700;}
+  .dist span{color:var(--dim);font-weight:500;font-size:13px;}
+  .light{margin-left:auto;text-align:right;}
+  .light .big{font-size:20px;font-weight:700;color:var(--accent);font-variant-numeric:tabular-nums;}
+  .light .lbl{display:block;font-size:10px;letter-spacing:.08em;text-transform:uppercase;color:var(--dim);}
+
+  /* ---- Scroll track ---- */
+  .viewport{flex:1 1 auto;position:relative;overflow-x:auto;overflow-y:hidden;
+    -webkit-overflow-scrolling:touch;scroll-behavior:auto;}
+  .track{position:relative;height:100%;}
+
+  /* center reference line = "where I am" */
+  .here{position:absolute;top:0;bottom:0;left:50%;width:1px;background:rgba(255,255,255,.14);
+    z-index:5;pointer-events:none;}
+  .here::after{content:"YOU";position:absolute;top:8px;left:50%;transform:translateX(-50%);
+    font-size:9px;letter-spacing:.14em;color:var(--dim);}
+
+  /* the orbital baseline */
+  .baseline{position:absolute;top:50%;left:0;right:0;height:1px;
+    background:repeating-linear-gradient(90deg,rgba(255,255,255,.08) 0 2px,transparent 2px 10px);}
+
+  .body{position:absolute;top:50%;transform:translate(-50%,-50%);z-index:10;
+    display:flex;flex-direction:column;align-items:center;cursor:pointer;}
+  .dot{border-radius:50%;box-shadow:0 0 0 1px rgba(255,255,255,.06);}
+  .body .name{margin-top:8px;font-size:11px;letter-spacing:.05em;color:var(--dim);white-space:nowrap;}
+  .body .au{font-size:9px;color:#5a5f74;margin-top:1px;}
+  .body:active .dot{filter:brightness(1.3);}
+  .sun .dot{box-shadow:0 0 40px 8px rgba(255,180,60,.5);}
+
+  /* ---- Fact sheet ---- */
+  .sheet-bg{position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:40;opacity:0;
+    pointer-events:none;transition:opacity .22s;}
+  .sheet-bg.on{opacity:1;pointer-events:auto;}
+  .sheet{position:fixed;left:0;right:0;bottom:0;z-index:50;background:var(--panel);
+    border-top:1px solid var(--line);border-radius:18px 18px 0 0;
+    padding:16px 18px calc(22px + env(safe-area-inset-bottom)) 18px;
+    transform:translateY(110%);transition:transform .28s cubic-bezier(.2,.8,.2,1);
+    max-height:78vh;overflow-y:auto;}
+  .sheet.on{transform:translateY(0);}
+  .sheet .grip{width:38px;height:4px;border-radius:2px;background:#333848;margin:0 auto 14px;}
+  .sheet-head{display:flex;align-items:center;gap:14px;}
+  .sheet-head .swatch{width:44px;height:44px;border-radius:50%;flex:0 0 auto;}
+  .sheet-head h2{margin:0;font-size:22px;}
+  .sheet-head .sub{color:var(--dim);font-size:12px;margin-top:2px;}
+  .facts{list-style:none;padding:0;margin:16px 0 0;display:grid;grid-template-columns:1fr 1fr;gap:10px;}
+  .facts li{background:#0c0e16;border:1px solid var(--line);border-radius:10px;padding:10px 12px;}
+  .facts .k{font-size:10px;letter-spacing:.07em;text-transform:uppercase;color:var(--dim);}
+  .facts .v{font-size:15px;font-weight:600;margin-top:3px;}
+  .blurb{margin:16px 0 0;font-size:14px;line-height:1.5;color:#c8ccdd;}
+  .close{margin-top:18px;width:100%;padding:13px;border:none;border-radius:11px;
+    background:#1b1e2b;color:var(--text);font-size:15px;font-weight:600;}
+
+  /* ---- Record banner ---- */
+  .record{position:absolute;bottom:14px;left:50%;transform:translateX(-50%);z-index:20;
+    background:rgba(17,19,28,.9);border:1px solid var(--line);border-radius:999px;
+    padding:7px 14px;font-size:11px;color:var(--dim);white-space:nowrap;
+    backdrop-filter:blur(4px);}
+  .record b{color:var(--accent);}
+  .toast{position:fixed;left:50%;top:84px;transform:translateX(-50%) translateY(-12px);
+    background:var(--accent);color:#1a1300;font-weight:700;font-size:12px;padding:8px 16px;
+    border-radius:999px;z-index:60;opacity:0;pointer-events:none;transition:all .25s;}
+  .toast.on{opacity:1;transform:translateX(-50%) translateY(0);}
+
+  .hint{position:absolute;top:50%;left:50%;transform:translate(-50%,calc(-50% - 80px));
+    font-size:11px;color:var(--dim);z-index:6;pointer-events:none;white-space:nowrap;
+    animation:pulse 2.4s ease-in-out infinite;}
+  @keyframes pulse{0%,100%{opacity:.35}50%{opacity:.9}}
+
+  /* ---- Jump row ---- */
+  .jump{display:flex;gap:7px;margin-top:10px;overflow-x:auto;-webkit-overflow-scrolling:touch;
+    padding-bottom:2px;scrollbar-width:none;}
+  .jump::-webkit-scrollbar{display:none;}
+  .jump button{flex:0 0 auto;display:flex;align-items:center;gap:6px;background:#0c0e16;
+    border:1px solid var(--line);color:var(--dim);border-radius:999px;padding:6px 12px;
+    font-size:12px;font-weight:600;font-family:inherit;cursor:pointer;transition:all .15s;}
+  .jump button .pip{width:9px;height:9px;border-radius:50%;flex:0 0 auto;}
+  .jump button.active{color:var(--text);border-color:var(--accent);background:#17120a;}
+
+  /* ---- Progress bar ---- */
+  .progress{margin-top:10px;}
+  .progress .bar{position:relative;height:5px;border-radius:3px;background:#1a1d2a;overflow:hidden;}
+  .progress .fill{position:absolute;top:0;left:0;bottom:0;width:0;border-radius:3px;
+    background:linear-gradient(90deg,#ffd36b,#ff9d4d);transition:width .08s linear;}
+  .progress .meta{display:flex;justify-content:space-between;margin-top:4px;
+    font-size:10px;letter-spacing:.05em;color:var(--dim);}
+  .progress .meta b{color:var(--accent);font-variant-numeric:tabular-nums;}
+</style>
+</head>
+<body>
+
+<div class="hud">
+  <h1>Solar System Scale Walk</h1>
+  <div class="readout">
+    <div class="dist" id="distNow">0 <span>km from the Sun</span></div>
+    <div class="light">
+      <span class="big" id="lightTime">0s</span>
+      <span class="lbl">sunlight travel time</span>
+    </div>
+  </div>
+  <div class="jump" id="jump"></div>
+  <div class="progress">
+    <div class="bar"><div class="fill" id="progFill"></div></div>
+    <div class="meta">
+      <span>Sun</span>
+      <span><b id="progPct">0%</b> of the journey to Neptune</span>
+      <span>Neptune</span>
+    </div>
+  </div>
+</div>
+
+<div class="viewport" id="viewport">
+  <div class="track" id="track">
+    <div class="baseline"></div>
+    <div class="here"></div>
+    <div class="hint" id="hint">← scroll outward to walk the Solar System →</div>
+    <!-- bodies injected here -->
+  </div>
+  <div class="record" id="record">Farthest reached: <b>—</b></div>
+</div>
+
+<div class="sheet-bg" id="sheetBg"></div>
+<div class="sheet" id="sheet">
+  <div class="grip"></div>
+  <div class="sheet-head">
+    <div class="swatch" id="sSwatch"></div>
+    <div>
+      <h2 id="sName"></h2>
+      <div class="sub" id="sSub"></div>
+    </div>
+  </div>
+  <ul class="facts" id="sFacts"></ul>
+  <p class="blurb" id="sBlurb"></p>
+  <button class="close" id="sClose">Close</button>
+</div>
+
+<div class="toast" id="toast">New record!</div>
+
+<script>
+(function(){
+  "use strict";
+
+  // 1 AU in km; light crosses 1 AU in ~499.0 seconds.
+  var KM_PER_AU = 149597870.7;
+  var SEC_PER_AU = 499.004784;
+
+  // Scale: how many screen pixels represent 1 AU. Keeps Neptune (~30 AU)
+  // to a comfortable ~13k px horizontal walk while distances stay TRUE
+  // relative to one another.
+  var PX_PER_AU = 440;
+
+  var BODIES = [
+    {k:"sun",     name:"Sun",     au:0,       r:30, color:"#ffcf4d",
+      blurb:"The Sun holds 99.8% of the Solar System's mass. Everything else — all eight planets — is scrolling past in the thin gap on its edge.",
+      facts:{Diameter:"1,391,000 km","Surface temp":"5,500 °C",Composition:"H / He",Mass:"333,000 Earths"}},
+    {k:"mercury", name:"Mercury", au:0.387,   r:5,  color:"#9c8b7a",
+      blurb:"The smallest planet and the fastest, whipping around the Sun in just 88 days. Days are scorching, nights are frozen.",
+      facts:{Distance:"57.9M km","Day length":"58.6 Earth days","Year":"88 days",Moons:"0"}},
+    {k:"venus",   name:"Venus",   au:0.723,   r:9,  color:"#e8c27a",
+      blurb:"A runaway greenhouse world — hotter than Mercury despite being farther out. Its thick CO₂ air crushes and bakes everything.",
+      facts:{Distance:"108.2M km","Day length":"243 Earth days","Year":"225 days",Moons:"0"}},
+    {k:"earth",   name:"Earth",   au:1.0,     r:9,  color:"#5aa9e6",
+      blurb:"Home. One AU is the baseline for all these distances — the yardstick of the Solar System.",
+      facts:{Distance:"149.6M km","Day length":"24 hours","Year":"365.25 days",Moons:"1"}},
+    {k:"mars",    name:"Mars",    au:1.524,   r:7,  color:"#d86b4a",
+      blurb:"The red planet, rusted by iron oxide dust. Home to the tallest volcano and deepest canyon known.",
+      facts:{Distance:"227.9M km","Day length":"24.6 hours","Year":"687 days",Moons:"2"}},
+    {k:"jupiter", name:"Jupiter", au:5.203,   r:22, color:"#d9a066",
+      blurb:"Notice the sudden gap — the gas giants live far beyond the rocky inner worlds. Jupiter could swallow 1,300 Earths.",
+      facts:{Distance:"778.6M km","Day length":"9.9 hours","Year":"11.9 years",Moons:"95+"}},
+    {k:"saturn",  name:"Saturn",  au:9.537,   r:19, color:"#e3d08a",
+      blurb:"The ringed jewel. Its rings span up to 280,000 km yet are often only ~10 m thick.",
+      facts:{Distance:"1,433.5M km","Day length":"10.7 hours","Year":"29.4 years",Moons:"146+"}},
+    {k:"uranus",  name:"Uranus",  au:19.191,  r:14, color:"#9fe0e6",
+      blurb:"An ice giant tipped on its side, likely from an ancient collision. It rolls around the Sun like a ball.",
+      facts:{Distance:"2,872.5M km","Day length":"17.2 hours","Year":"84 years",Moons:"28"}},
+    {k:"neptune", name:"Neptune", au:30.07,   r:14, color:"#4d6fe0",
+      blurb:"The windiest planet, with gusts over 2,000 km/h. Light from the Sun takes more than four hours to reach here.",
+      facts:{Distance:"4,495.1M km","Day length":"16.1 hours","Year":"165 years",Moons:"16"}}
+  ];
+
+  var track   = document.getElementById("track");
+  var viewport= document.getElementById("viewport");
+  var distNow = document.getElementById("distNow");
+  var lightEl = document.getElementById("lightTime");
+  var recordEl= document.getElementById("record");
+  var hint    = document.getElementById("hint");
+  var toast   = document.getElementById("toast");
+  var jumpRow = document.getElementById("jump");
+  var progFill= document.getElementById("progFill");
+  var progPct = document.getElementById("progPct");
+
+  var LEAD = 60; // left padding (px) so the Sun sits just right of screen edge
+
+  // Build bodies
+  BODIES.forEach(function(b){
+    var x = LEAD + b.au * PX_PER_AU;
+    b._x = x;
+    var el = document.createElement("div");
+    el.className = "body " + b.k;
+    el.style.left = x + "px";
+    var size = b.r * 2;
+    el.innerHTML =
+      '<div class="dot" style="width:'+size+'px;height:'+size+'px;background:'+b.color+'"></div>'+
+      '<div class="name">'+b.name+'</div>'+
+      (b.au>0 ? '<div class="au">'+b.au+' AU</div>' : '');
+    el.addEventListener("click", function(){ openSheet(b); });
+    track.appendChild(el);
+  });
+
+  // Track width: out to Neptune plus a tail so you can scroll it to center.
+  var NEP_AU = BODIES[BODIES.length-1].au;
+  var maxX = LEAD + NEP_AU * PX_PER_AU;
+  track.style.width = (maxX + window.innerWidth) + "px";
+
+  // ---- Jump row: tap a planet to glide its orbit to the YOU line ----
+  BODIES.forEach(function(b){
+    var btn = document.createElement("button");
+    btn.dataset.k = b.k;
+    btn.innerHTML = '<span class="pip" style="background:'+b.color+'"></span>'+b.name;
+    btn.addEventListener("click", function(){
+      viewport.scrollTo({left: b._x - window.innerWidth/2, behavior:"smooth"});
+    });
+    jumpRow.appendChild(btn);
+    b._btn = btn;
+  });
+
+  // ---- Distance / light readout ----
+  var fmtKm = function(km){
+    if(km < 1) return "0";
+    if(km < 1e6) return Math.round(km).toLocaleString() + " km";
+    if(km < 1e9) return (km/1e6).toFixed(1).replace(/\.0$/,"") + "M km";
+    return (km/1e9).toFixed(2) + "B km";
+  };
+  var fmtLight = function(sec){
+    if(sec < 1) return sec.toFixed(2)+"s";
+    if(sec < 60) return sec.toFixed(1)+"s";
+    var m = Math.floor(sec/60), s = Math.round(sec%60);
+    if(m < 60) return m+"m "+s+"s";
+    var h = Math.floor(m/60); m = m%60;
+    return h+"h "+m+"m";
+  };
+
+  var farthestAU = parseFloat(localStorage.getItem("ssw_farthest_au")) || 0;
+  var showRecord = function(){
+    if(farthestAU > 0){
+      recordEl.innerHTML = "Farthest reached: <b>"+farthestAU.toFixed(3)+" AU</b> ("+
+        fmtKm(farthestAU*KM_PER_AU)+")";
+    }
+  };
+  showRecord();
+
+  var toastTimer;
+  var popToast = function(){
+    toast.classList.add("on");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function(){ toast.classList.remove("on"); }, 1400);
+  };
+
+  var saveTimer;
+  function onScroll(){
+    // AU at the "YOU" line (screen center)
+    var centerPx = viewport.scrollLeft + window.innerWidth/2 - LEAD;
+    var au = centerPx / PX_PER_AU;
+    if(au < 0) au = 0;
+
+    var km = au * KM_PER_AU;
+    distNow.innerHTML = fmtKm(km) + " <span>from the Sun</span>";
+    lightEl.textContent = fmtLight(au * SEC_PER_AU);
+
+    // Progress toward Neptune (clamped 0–100%)
+    var pct = Math.max(0, Math.min(100, au / NEP_AU * 100));
+    progFill.style.width = pct + "%";
+    progPct.textContent = (pct < 10 ? pct.toFixed(1) : Math.round(pct)) + "%";
+
+    // Highlight the planet whose orbit we're closest to
+    var near = BODIES[0], best = Infinity;
+    for(var i=0;i<BODIES.length;i++){
+      var d = Math.abs(BODIES[i].au - au);
+      if(d < best){ best = d; near = BODIES[i]; }
+    }
+    for(var j=0;j<BODIES.length;j++){
+      BODIES[j]._btn.classList.toggle("active", BODIES[j]===near);
+    }
+
+    if(viewport.scrollLeft > 30) hint.style.display = "none";
+
+    if(au > farthestAU + 0.0005){
+      var wasRecord = farthestAU > 0;
+      farthestAU = au;
+      showRecord();
+      if(wasRecord) popToast();
+      clearTimeout(saveTimer);
+      saveTimer = setTimeout(function(){
+        localStorage.setItem("ssw_farthest_au", farthestAU.toFixed(5));
+      }, 250);
+    }
+  }
+  viewport.addEventListener("scroll", onScroll, {passive:true});
+  window.addEventListener("resize", function(){
+    track.style.width = (maxX + window.innerWidth) + "px";
+    onScroll();
+  });
+  onScroll();
+
+  // ---- Fact sheet ----
+  var sheet = document.getElementById("sheet");
+  var sheetBg = document.getElementById("sheetBg");
+  function openSheet(b){
+    document.getElementById("sSwatch").style.background = b.color;
+    document.getElementById("sSwatch").style.boxShadow =
+      b.k==="sun" ? "0 0 24px 4px rgba(255,180,60,.6)" : "none";
+    document.getElementById("sName").textContent = b.name;
+    document.getElementById("sSub").textContent =
+      b.au>0 ? b.au+" AU from the Sun · light takes "+fmtLight(b.au*SEC_PER_AU) : "The center of it all";
+    var fl = document.getElementById("sFacts");
+    fl.innerHTML = "";
+    Object.keys(b.facts).forEach(function(k){
+      var li = document.createElement("li");
+      li.innerHTML = '<div class="k">'+k+'</div><div class="v">'+b.facts[k]+'</div>';
+      fl.appendChild(li);
+    });
+    document.getElementById("sBlurb").textContent = b.blurb;
+    sheetBg.classList.add("on");
+    sheet.classList.add("on");
+  }
+  function closeSheet(){ sheetBg.classList.remove("on"); sheet.classList.remove("on"); }
+  sheetBg.addEventListener("click", closeSheet);
+  document.getElementById("sClose").addEventListener("click", closeSheet);
+})();
+</script>
+</body>
+</html>
